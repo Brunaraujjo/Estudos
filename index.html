@@ -349,6 +349,38 @@
   .dot.today i{border-color:var(--amber);}
   .dot.today.on i{border-color:#5fd4c8;}
   #app-content{display:none;}
+  /* ---- CARTÕES DE INGLÊS ---- */
+  .cx-box{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:16px;margin-bottom:18px;}
+  .cx-box h3{margin:0 0 4px;font-size:14px;font-family:var(--mono);color:var(--amber);text-transform:uppercase;letter-spacing:.06em;}
+  .cx-sub{font-size:12.5px;color:var(--muted);margin:0 0 12px;}
+  .cx-card{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:18px 16px;margin:10px 0;}
+  .cx-count{font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:10px;}
+  .cx-front{font-size:22px;font-weight:700;line-height:1.3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .cx-back{font-size:18px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .cx-ex{font-size:13.5px;color:var(--muted);margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .cx-row{display:flex;gap:8px;margin-top:14px;}
+  .cx-btn{flex:1;font-family:inherit;font-size:14px;font-weight:700;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;}
+  .cx-btn.primary{background:var(--amber);border-color:var(--amber);color:#1a1205;}
+  .cx-btn.ok{background:#1f3a2e;border-color:var(--green);color:var(--green);}
+  .cx-btn.bad{background:#3a1c1c;border-color:#8a3a3a;color:#e58a8a;}
+  .cx-btn:disabled{opacity:.4;cursor:default;}
+  .cx-speak{background:none;border:1px solid var(--line);border-radius:50%;width:34px;height:34px;font-size:15px;cursor:pointer;color:var(--text);flex-shrink:0;padding:0;}
+  .cx-speak:hover{border-color:var(--amber);}
+  .cx-details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;}
+  .cx-details summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--text);padding:4px 0;}
+  .cx-form{display:grid;gap:8px;margin-top:10px;}
+  .cx-form input,.cx-form select,.cx-form textarea{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:10px 11px;font-size:14px;font-family:inherit;}
+  .cx-form textarea{min-height:110px;resize:vertical;}
+  .cx-form input:focus,.cx-form select:focus,.cx-form textarea:focus{outline:1px solid var(--amber);border-color:var(--amber);}
+  .cx-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .cx-msg{font-size:12.5px;color:var(--muted);min-height:16px;}
+  .cx-err{font-size:12.5px;color:#e58a8a;background:#3a1c1c;border:1px solid #5a2a2a;border-radius:6px;padding:8px 10px;}
+  .cx-item{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px;}
+  .cx-item:first-child{border-top:none;}
+  .cx-item .t{flex:1;min-width:0;overflow-wrap:anywhere;}
+  .cx-item .t small{display:block;font-family:var(--mono);font-size:10.5px;color:var(--muted);}
+  .cx-del{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;width:34px;height:34px;cursor:pointer;flex-shrink:0;padding:0;}
+  .cx-del:hover{border-color:#e58a8a;color:#e58a8a;}
 </style>
 </head>
 <body>
@@ -444,6 +476,7 @@
       <h2><span class="badge b-en">Inglês</span>Fluency Academy</h2>
       <div class="meta">plataforma todos os dias · progresso por aula · conversação às terças e quintas</div>
     </div>
+    <div id="cards-box"></div>
     <div id="ingles-weeks"></div>
   </div>
 
@@ -1020,6 +1053,7 @@ render();
     collection,
     doc,
     setDoc,
+    deleteDoc,
     onSnapshot
   } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js";
 
@@ -1041,7 +1075,8 @@ render();
   const HABITS = [
     {key:'acordei', label:'Levantei dentro da janela do dia'},
     {key:'estudei', label:'Estudei pelo menos 10 minutos'},
-    {key:'ingles', label:'Estudei inglês na plataforma'}
+    {key:'ingles', label:'Estudei inglês na plataforma'},
+    {key:'cartoes', label:'Fiz meus cartões de inglês'}
   ];
   const WEEKDAYS = ['D','S','T','Q','Q','S','S'];
   let habitData = {};      // { '2026-10-10': {acordei:true, estudei:false}, ... }
@@ -1144,6 +1179,311 @@ render();
     habitData = {};
   }
 
+  // ---- CARTÕES DE INGLÊS (salvos na nuvem: users/{uid}/cartoes/{id}) ----
+  // Revisão espaçada simples (caixas de Leitner): acertou, o cartão volta mais tarde; errou, volta amanhã.
+  const CARD_INTERVALS = [1, 3, 7, 14, 30];  // dias até a próxima revisão, conforme a "caixa" do cartão
+  const NEW_PER_DAY = 5;                     // quantos cartões novos entram por dia
+  const CARD_SOURCES = [['trabalho','Trabalho'],['fluency','Fluency'],['duolingo','Duolingo'],['escuta','Escuta'],['gramatica','Gramática']];
+  let cards = [];            // lista de cartões vinda do Firestore
+  let cardsUid = null;
+  let cardsUnsub = null;
+  let cardsError = '';
+  let cardSession = null;    // sessão em andamento: { queue:[ids], total:n, revealed:false }
+  let cardsUiReady = false;
+
+  // Protege o HTML: o que você digita num cartão vira texto, nunca código
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+  function todayKey(){ return dayKey(daysAgo(0)); }
+  function inDays(n){ return dayKey(daysAgo(-n)); }          // daysAgo com número negativo anda para o futuro
+  function cardFront(c){ return c.dir === 'pt' ? c.pt : c.en; }
+  function cardBack(c){ return c.dir === 'pt' ? c.en : c.pt; }
+  function shortDate(k){ return k ? `${k.slice(8,10)}/${k.slice(5,7)}` : ''; }
+  function cardsCol(){ return collection(db, 'users', cardsUid, 'cartoes'); }
+  function cardsErrMsg(err){
+    if(err && err.code === 'permission-denied'){
+      return 'O Firestore bloqueou os cartões. É preciso liberar a coleção "cartoes" nas regras do Firebase (a explicação está no chat).';
+    }
+    return 'Não consegui acessar os cartões agora. Confira a conexão e tente de novo.';
+  }
+
+  // Quais cartões entram hoje: os vencidos (já vistos) + até NEW_PER_DAY novos, descontando os novos que já vieram hoje
+  function buildQueue(){
+    const today = todayKey();
+    const due = cards.filter(c => c.reviews > 0 && c.due <= today)
+                     .sort((a,b) => a.due.localeCompare(b.due));
+    const seenToday = cards.filter(c => c.firstSeen === today).length;
+    const room = Math.max(0, NEW_PER_DAY - seenToday);
+    const fresh = cards.filter(c => c.reviews === 0)
+                       .sort((a,b) => a.createdAt - b.createdAt)
+                       .slice(0, room);
+    return due.concat(fresh);
+  }
+
+  // Voz do navegador lendo o inglês (treina a escuta). Só toca quando você aperta o botão.
+  function speak(text){
+    if(!text || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.rate = 0.85;                                   // um pouco mais devagar
+    const v = synth.getVoices().find(x => x.lang && x.lang.replace('_','-').toLowerCase() === 'en-us');
+    if(v) u.voice = v;
+    synth.speak(u);
+  }
+
+  async function addCard(en, pt, ex, dir, src){
+    const ref = doc(cardsCol());                     // doc() sem nome cria um id automático
+    await setDoc(ref, {
+      en, pt, ex, dir, src,
+      box: 0, reviews: 0,
+      due: todayKey(), created: todayKey(), createdAt: Date.now(),
+      firstSeen: null
+    });
+  }
+
+  // Registra a resposta: acertou sobe de caixa e adia; errou volta para a caixa 0 e reaparece amanhã
+  async function answerCard(id, ok){
+    const c = cards.find(x => x.id === id);
+    if(!c || !cardsUid) return;
+    const last = CARD_INTERVALS.length - 1;
+    const upd = ok
+      ? { box: Math.min(c.box + 1, last), due: inDays(CARD_INTERVALS[Math.min(c.box, last)]) }
+      : { box: 0, due: inDays(1) };
+    upd.reviews = c.reviews + 1;
+    upd.firstSeen = c.firstSeen || todayKey();
+    upd.lastResult = ok ? 'ok' : 'erro';
+    Object.assign(c, upd);                           // atualiza na tela já, sem esperar a nuvem
+    try{
+      await setDoc(doc(db, 'users', cardsUid, 'cartoes', id), upd, {merge:true});
+    }catch(err){
+      cardsError = cardsErrMsg(err);
+      renderCards();
+    }
+  }
+
+  function updateTabBadge(n){
+    const btn = document.querySelector('.tab-btn[data-tab="ingles"]');
+    if(btn) btn.textContent = n > 0 ? `Inglês (${n})` : 'Inglês';
+  }
+
+  function renderCards(){
+    if(!cardsUiReady) return;
+    const study = document.getElementById('cx-study');
+    const list = document.getElementById('cx-list');
+    const title = document.getElementById('cx-list-title');
+    const queue = buildQueue();
+    updateTabBadge(queue.length);
+
+    if(cardsError){
+      study.innerHTML = `<div class="cx-err">${esc(cardsError)}</div>`;
+    } else if(cardSession){
+      cardSession.queue = cardSession.queue.filter(id => cards.some(c => c.id === id));
+      const cur = cards.find(c => c.id === cardSession.queue[0]);
+      if(!cur){
+        study.innerHTML = `<div class="cx-card"><div class="cx-front">Sessão concluída 🎉</div>
+          <div class="cx-ex">${cardSession.total} ${cardSession.total === 1 ? 'cartão' : 'cartões'} hoje. Volte amanhã.</div>
+          <div class="cx-row"><button type="button" class="cx-btn primary" data-act="finish">Fechar</button></div></div>`;
+      } else {
+        const n = cardSession.total - cardSession.queue.length + 1;
+        const speakBtn = (field) => `<button type="button" class="cx-speak" data-act="speak" data-id="${esc(cur.id)}" data-field="${field}" aria-label="Ouvir">🔊</button>`;
+        let h = `<div class="cx-card"><div class="cx-count">${n} de ${cardSession.total}${cur.reviews === 0 ? ' · novo' : ''}</div>
+          <div class="cx-front"><span>${esc(cardFront(cur))}</span>${cur.dir === 'en' ? speakBtn('en') : ''}</div>`;
+        if(cardSession.revealed){
+          h += `<div class="cx-back"><span>${esc(cardBack(cur))}</span>${cur.dir === 'pt' ? speakBtn('en') : ''}</div>`;
+          if(cur.ex) h += `<div class="cx-ex"><span>${esc(cur.ex)}</span>${speakBtn('ex')}</div>`;
+          h += `<div class="cx-row"><button type="button" class="cx-btn bad" data-act="bad">Errei</button><button type="button" class="cx-btn ok" data-act="ok">Sabia</button></div>`;
+        } else {
+          h += `<div class="cx-row"><button type="button" class="cx-btn primary" data-act="reveal">Mostrar resposta</button></div>`;
+        }
+        study.innerHTML = h + `</div>`;
+      }
+    } else if(!cards.length){
+      study.innerHTML = `<div class="cx-card"><div class="cx-ex">Você ainda não tem cartões. Adicione o primeiro logo abaixo.</div></div>`;
+    } else if(!queue.length){
+      study.innerHTML = `<div class="cx-card"><div class="cx-front">Nada para hoje 🎉</div><div class="cx-ex">Volte amanhã.</div></div>`;
+    } else {
+      const dueN = queue.filter(c => c.reviews > 0).length;
+      const newN = queue.length - dueN;
+      study.innerHTML = `<div class="cx-card"><div class="cx-front">${queue.length} ${queue.length === 1 ? 'cartão' : 'cartões'} hoje</div>
+        <div class="cx-ex">${dueN} para revisar · ${newN} ${newN === 1 ? 'novo' : 'novos'}</div>
+        <div class="cx-row"><button type="button" class="cx-btn primary" data-act="start">Começar</button></div></div>`;
+    }
+
+    title.textContent = `🗂️ Meus cartões (${cards.length})`;
+    const srcLabel = Object.fromEntries(CARD_SOURCES);
+    list.innerHTML = cards.length ? cards.slice().sort((a,b) => a.due.localeCompare(b.due)).map(c => `
+      <div class="cx-item">
+        <div class="t">${esc(cardFront(c))} → ${esc(cardBack(c))}
+          <small>${esc(srcLabel[c.src] || '—')} · ${c.reviews === 0 ? 'novo' : 'próxima: ' + shortDate(c.due)}</small></div>
+        <button type="button" class="cx-speak" data-act="speak" data-id="${esc(c.id)}" data-field="en" aria-label="Ouvir">🔊</button>
+        <button type="button" class="cx-del" data-act="del" data-id="${esc(c.id)}" aria-label="Apagar">✕</button>
+      </div>`).join('') : '<div class="cx-msg">Nenhum cartão ainda.</div>';
+  }
+
+  async function handleAdd(){
+    const g = (id) => document.getElementById(id);
+    const msg = g('cx-msg');
+    const en = g('cx-en').value.trim(), pt = g('cx-pt').value.trim(), ex = g('cx-ex').value.trim();
+    if(!en || !pt){ msg.textContent = 'Preencha o inglês e o português.'; return; }
+    if(!cardsUid) return;
+    try{
+      await addCard(en.slice(0,200), pt.slice(0,200), ex.slice(0,300), g('cx-dir').value, g('cx-src').value);
+      g('cx-en').value = ''; g('cx-pt').value = ''; g('cx-ex').value = '';
+      msg.textContent = 'Adicionado ✓';
+      g('cx-en').focus();
+    }catch(err){
+      msg.textContent = cardsErrMsg(err);
+    }
+  }
+
+  // Uma linha por cartão:  inglês | português | exemplo (exemplo é opcional)
+  async function handleBulk(){
+    const g = (id) => document.getElementById(id);
+    const msg = g('cx-bulk-msg');
+    if(!cardsUid) return;
+    const lines = g('cx-bulk').value.split('\n').map(l => l.trim()).filter(Boolean);
+    const dir = g('cx-dir').value, src = g('cx-src').value;
+    const jobs = [];
+    let skipped = 0;
+    lines.forEach(l => {
+      const p = l.split('|').map(x => x.trim());
+      if(p[0] && p[1]) jobs.push(addCard(p[0].slice(0,200), p[1].slice(0,200), (p[2] || '').slice(0,300), dir, src));
+      else skipped++;
+    });
+    if(!jobs.length){ msg.textContent = 'Nenhuma linha válida. Use: inglês | português | exemplo'; return; }
+    try{
+      await Promise.all(jobs);
+      g('cx-bulk').value = '';
+      msg.textContent = `${jobs.length} ${jobs.length === 1 ? 'cartão adicionado' : 'cartões adicionados'}` + (skipped ? ` · ${skipped} linha(s) ignorada(s) por falta de "|"` : '') + ' ✓';
+    }catch(err){
+      msg.textContent = cardsErrMsg(err);
+    }
+  }
+
+  function onCardsClick(e){
+    const el = e.target.closest('[data-act]');
+    if(!el) return;
+    const act = el.dataset.act;
+    if(act === 'start'){
+      const q = buildQueue();
+      if(!q.length) return;
+      cardSession = { queue: q.map(c => c.id), total: q.length, revealed: false };
+      renderCards();
+    } else if(act === 'reveal'){
+      if(cardSession){ cardSession.revealed = true; renderCards(); }
+    } else if(act === 'ok' || act === 'bad'){
+      if(cardSession && cardSession.revealed && cardSession.queue.length){
+        answerCard(cardSession.queue[0], act === 'ok');
+        cardSession.queue.shift();
+        cardSession.revealed = false;
+        renderCards();
+      }
+    } else if(act === 'finish'){
+      cardSession = null;
+      renderCards();
+    } else if(act === 'speak'){
+      const c = cards.find(x => x.id === el.dataset.id);
+      if(c) speak(el.dataset.field === 'ex' ? c.ex : c.en);
+    } else if(act === 'del'){
+      const c = cards.find(x => x.id === el.dataset.id);
+      if(c && cardsUid && confirm('Apagar este cartão?')){
+        deleteDoc(doc(db, 'users', cardsUid, 'cartoes', c.id)).catch(err => { cardsError = cardsErrMsg(err); renderCards(); });
+      }
+    } else if(act === 'add'){
+      handleAdd();
+    } else if(act === 'bulk'){
+      handleBulk();
+    }
+  }
+
+  // Monta a estrutura fixa uma vez só (assim o que você está digitando não some quando a lista atualiza)
+  function initCardsUI(){
+    if(cardsUiReady) return;
+    const box = document.getElementById('cards-box');
+    if(!box) return;
+    box.innerHTML = `
+      <div class="cx-box">
+        <h3>Cartões · vocabulário e frases</h3>
+        <div class="cx-sub">O que você acerta volta mais tarde; o que erra volta amanhã. Novos por dia: ${NEW_PER_DAY}.</div>
+        <div id="cx-study"></div>
+        <details class="cx-details">
+          <summary>➕ Adicionar cartão</summary>
+          <div class="cx-form">
+            <input id="cx-en" placeholder="Inglês (ex.: due date)" autocomplete="off">
+            <input id="cx-pt" placeholder="Português (ex.: data de vencimento)" autocomplete="off">
+            <input id="cx-ex" placeholder="Frase de exemplo em inglês (opcional, mas ajuda)" autocomplete="off">
+            <div class="cx-two">
+              <select id="cx-dir">
+                <option value="en">Frente: inglês</option>
+                <option value="pt">Frente: português (treina escrever)</option>
+              </select>
+              <select id="cx-src">${CARD_SOURCES.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select>
+            </div>
+            <button type="button" class="cx-btn primary" data-act="add">Adicionar</button>
+            <div class="cx-msg" id="cx-msg"></div>
+          </div>
+        </details>
+        <details class="cx-details">
+          <summary>📋 Adicionar vários de uma vez</summary>
+          <div class="cx-form">
+            <div class="cx-msg">Uma linha por cartão: inglês | português | exemplo (o exemplo é opcional). Usa a frente e a origem escolhidas em "Adicionar cartão".</div>
+            <textarea id="cx-bulk" placeholder="due date | data de vencimento | The task is due on Friday."></textarea>
+            <button type="button" class="cx-btn primary" data-act="bulk">Adicionar todos</button>
+            <div class="cx-msg" id="cx-bulk-msg"></div>
+          </div>
+        </details>
+        <details class="cx-details">
+          <summary id="cx-list-title">🗂️ Meus cartões</summary>
+          <div id="cx-list"></div>
+        </details>
+      </div>`;
+    box.addEventListener('click', onCardsClick);
+    box.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter' && ['cx-en','cx-pt','cx-ex'].includes(e.target.id)) handleAdd();
+    });
+    cardsUiReady = true;
+  }
+
+  function startCards(uid){
+    cardsUid = uid;
+    initCardsUI();
+    if(cardsUnsub) cardsUnsub();
+    cardsUnsub = onSnapshot(cardsCol(), (snap)=>{
+      cardsError = '';
+      cards = [];
+      snap.forEach(d => {
+        const x = d.data();
+        cards.push({
+          id: d.id,
+          en: x.en || '', pt: x.pt || '', ex: x.ex || '',
+          dir: x.dir === 'pt' ? 'pt' : 'en',
+          src: x.src || '',
+          box: Number(x.box) || 0,
+          reviews: Number(x.reviews) || 0,
+          due: x.due || todayKey(),
+          createdAt: Number(x.createdAt) || 0,
+          firstSeen: x.firstSeen || null
+        });
+      });
+      renderCards();
+    }, (err)=>{
+      cardsError = cardsErrMsg(err);
+      renderCards();
+    });
+  }
+  function stopCards(){
+    if(cardsUnsub){ cardsUnsub(); cardsUnsub = null; }
+    cardsUid = null;
+    cards = [];
+    cardSession = null;
+    cardsError = '';
+    renderCards();
+    updateTabBadge(0);
+  }
+
   const authScreen = document.getElementById('auth-screen');
   const appContent = document.getElementById('app-content');
   const emailInput = document.getElementById('auth-email');
@@ -1225,11 +1565,13 @@ render();
       appContent.style.display = 'block';
       userEmailLabel.textContent = user.email || '';
       startHabits(user.uid);
+      startCards(user.uid);
     } else {
       authScreen.style.display = 'flex';
       appContent.style.display = 'none';
       passwordInput.value = '';
       stopHabits();
+      stopCards();
     }
   });
 </script>
